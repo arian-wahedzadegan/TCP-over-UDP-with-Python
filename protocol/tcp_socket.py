@@ -112,11 +112,12 @@ class TCP:
             raise ConnectionAbortedError(f"Failed to complete protocol negotiation with {addr}") from e
     
    
-    def connect(self, address: tuple[str, int], tls: bool = False, ca_cert_file: str = None) -> Connection | SecureConnection:
+    def connect(self, address: tuple[str, int], tls: bool = False, ca_cert_file: str = None, server_hostname: str = 'localhost') -> Connection | SecureConnection:
         """
         Initiates a three-way handshake to connect to a server.
         returns a Connection object upon success.
-        If tls=True, performs a TLS handshake and returns a SecureConnection.
+        If tls=True, performs a TLS handshake and returns a SecureConnection;
+        server_hostname is the name the server certificate must be valid for.
         """
         if not self.local_address:
             self.bind(('0.0.0.0', 0))
@@ -162,7 +163,7 @@ class TCP:
             try:
                 base_conn.send(b'\x01')
                 logging.info(f"[{address}] Base connection established. Upgrading to TLS...")
-                secure_conn = SecureConnection(base_conn, role='client', ca_cert_file=ca_cert_file)
+                secure_conn = SecureConnection(base_conn, role='client', ca_cert_file=ca_cert_file, server_hostname=server_hostname)
                 secure_conn.handshake_as_client()
                 
                 with self.connections_lock:

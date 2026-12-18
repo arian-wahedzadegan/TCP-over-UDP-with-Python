@@ -24,8 +24,8 @@ The project includes two sample applications built on top of this secure protoco
     - **Key Exchange:** Uses Elliptic Curve Diffie-Hellman (ECDHE) with the `X25519` curve for perfect forward secrecy.
     - **Authenticated Encryption:** Employs `AES-256-GCM` to provide both confidentiality and data integrity for all application data.
     - **Hashing:** Uses `SHA-256` within the HKDF function for robust session key derivation.
-- **Server Authentication:** Prevents Man-in-the-Middle (MITM) attacks by using X.509 certificates. The server presents a certificate signed by a trusted (self-signed) Certificate Authority (CA), and the client verifies its authenticity.
-- **Robust Record Layer:** Protects against replay attacks by using sequence numbers as Associated Data (AAD) and ensures message framing to handle network fragmentation.
+- **Server Authentication:** Prevents Man-in-the-Middle (MITM) attacks by using X.509 certificates. The server presents a certificate signed by a trusted (self-signed) Certificate Authority (CA). The client verifies that it was issued by that CA, that the server and CA certificates are within their validity period, and that the expected host name (`server_hostname`, default `localhost`) matches a Subject Alternative Name (or the Common Name when no SAN is present).
+- **Robust Record Layer:** Protects against replay attacks by using sequence numbers as Associated Data (AAD) and ensures message framing to handle network fragmentation. Application data is split into records of at most 16 KiB, and oversized records announced by a peer are rejected before they are buffered.
 
 ## 3. Project Structure
 
@@ -93,6 +93,8 @@ python generate_certs.py
 
 This will create the `certs/` directory and populate it with four files: `ca-key.pem`, `ca-cert.pem`, `server-key.pem`, and `server-cert.pem`.
 
+> **Note:** The generated certificates are valid for 365 days and the client rejects expired certificates. If the TLS handshake fails with `Server certificate expired`, re-run `python generate_certs.py`.
+
 ### 4.3. Step 2: Run an Application
 
 You can run either the chat or the file transfer application.
@@ -124,6 +126,14 @@ You can run either the chat or the file transfer application.
     python -m apps.file_transfer.secure_client
     ```
     The client will prompt you for the path to a file you wish to send. Upon successful transfer, the server will save the file as `received_<original_filename>`.
+
+### 4.4. Running the Tests
+
+The security layer has a unit test suite that runs the handshake and record layer over an in-memory transport:
+
+```bash
+python -m unittest discover -s tests -v
+```
 
 ## 5. Future Improvements
 

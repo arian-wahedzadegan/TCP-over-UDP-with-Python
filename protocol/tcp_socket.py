@@ -38,8 +38,12 @@ class TCP:
         """
         Binds the underlying UDP socket to a local address and port.
         """
-        self.local_address = address
-        self.udp_socket.bind(self.local_address)
+        self.udp_socket.bind(address)
+        # Refresh from the OS: with an ephemeral port (port 0) the caller's
+        # address does not contain the port the kernel actually assigned, and
+        # every Connection builds its dst_port check and packet headers from
+        # local_address.
+        self.local_address = self.udp_socket.getsockname()
         logging.info(f"Socket bound to {self.local_address}")
 
 
@@ -86,7 +90,9 @@ class TCP:
                     rejection_msg = b'E:TLS_NOT_SUPPORTED'
                     header = struct.pack('!L', len(rejection_msg))
                     base_conn.send(header + rejection_msg)
-                    # base_conn.reset() # we can reset instead, it works too.
+                    # Close the connection; otherwise it stays registered and
+                    # established forever after the ValueError propagates.
+                    base_conn.reset()
                     raise ValueError("cert_file and key_file are required to accept a TLS connection.")
                 
                 logging.info(f"[{addr}] Client requested TLS. Upgrading connection...")
@@ -213,6 +219,13 @@ class TCP:
                     connection._process_incoming_packet(packet)
                     if connection.state == State.ESTABLISHED:
                         del self.syn_queue[addr]
+                        # Register the connection for packet dispatch NOW.
+                        # Between being queued for accept() and the application
+                        # actually calling accept(), packets from this peer
+                        # (e.g. the plaintext/TLS choice byte sent right after
+                        # connect()) would otherwise hit the "unexpected packet"
+                        # path below and answer a fresh connection with RST.
+                        self.connections[addr] = connection
                         try:
                             self.accept_queue.put(connection, block=False) # non blocking
                             logging.info(f"[{addr}] Base TCP connection established, moved to accept queue.")
@@ -220,6 +233,7 @@ class TCP:
                             # If the queue is full, the server is overloaded. reject the new connection immediately.
                             logging.warning(f"[{addr}] Accept queue is full. Rejecting new connection.")
                             connection.reset()
+                            del self.connections[addr]
 
                 # new connection request
                 elif packet.syn and not packet.ack:

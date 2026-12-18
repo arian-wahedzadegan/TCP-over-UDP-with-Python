@@ -75,6 +75,16 @@ class Packet:
                 logging.warning("Malformed TCP options, could not parse.")
                 break
 
+            # An option length covers at least kind+length and must fit in the
+            # remaining bytes. Accepting length < 2 makes `i += length` stop
+            # advancing (infinite loop); accepting a length that extends past
+            # the buffer hands struct.unpack a short buffer (struct.error).
+            # Both packets pass the checksum and reach the central listener
+            # thread, so they must never crash or block parsing.
+            if length < 2 or i + length > len(raw_options_bytes):
+                logging.warning("Malformed TCP option (invalid or truncated length), stop parsing.")
+                break
+
             if kind == OPTION_KIND_TIMESTAMP and length == 10:
                 ts_val, ts_ecr = struct.unpack('!LL', value)
                 options['timestamp'] = (ts_val, ts_ecr)
@@ -118,7 +128,10 @@ class Packet:
         flags = offset_flags_word & 0xFFF # first 12 bits
         
         header_len_bytes = data_offset * 4
-        if len(raw_data) < header_len_bytes:
+        # Like real TCP, the data offset counts 32-bit words and must at least
+        # cover the 20-byte fixed header (5 words). Smaller values would slice
+        # part of the header into the payload.
+        if data_offset < 5 or len(raw_data) < header_len_bytes:
             return None
 
         options_bytes = raw_data[cls.FIXED_HEADER_SIZE:header_len_bytes]

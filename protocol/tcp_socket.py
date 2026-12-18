@@ -188,6 +188,14 @@ class TCP:
                 logging.debug(f"Received {len(raw_data)} bytes from {addr}")
             except socket.timeout:
                 continue
+            except ConnectionResetError:
+                # On Windows, an ICMP "port unreachable" triggered by an earlier
+                # sendto() (e.g. a peer that already exited) is reported as
+                # WSAECONNRESET on the next recvfrom() of this shared, unconnected
+                # UDP socket. It concerns a single peer; letting it propagate would
+                # kill this thread and stop packet delivery for every connection.
+                logging.debug("Ignoring ICMP port-unreachable (connection reset) on the UDP socket.")
+                continue
 
             packet = Packet.from_bytes(raw_data)
             if not packet:
